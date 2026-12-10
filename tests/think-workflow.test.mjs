@@ -56,6 +56,52 @@ async function fixture() {
 }
 const saveData=(row,content,n,extra={})=>({lease:row.lease,revision:row.revision,content,requestId:id(n),...extra});
 
+test('lesson export scopes answers and questions to approved teacher classes and includes the whole roster', async () => {
+  const {db} = await fixture();
+  try {
+    await db.exec(`
+      create or replace function auth.uid() returns uuid language sql as
+        $$select current_setting('test.actor')::uuid$$;
+      alter table lesson_plans add column title text default '활동 주제';
+      insert into profiles values ('${id(5)}','teacher','approved'), ('${id(6)}','admin','approved'),
+        ('${id(7)}','teacher','pending'), ('${id(2)}','student','approved');
+      insert into classes values ('${id(12)}','${id(5)}',3,1,null);
+      insert into class_projects values ('${id(12)}','${id(30)}');
+      insert into think_records(class_id,lesson_id,student_id,stage,content)
+        values ('${id(10)}','${id(20)}','${id(2)}','T','작성 중인 글'),
+        ('${id(12)}','${id(20)}','${id(2)}','K','다른 교사의 수업'),
+        ('${id(10)}','${id(21)}','${id(2)}','K','다른 주제');
+      insert into think_stage_responses(lesson_plan_id,student_number,stage_code,content)
+        values ('${id(20)}','30201','T','예전 답변'), ('${id(20)}','30101','K','학급 불명');
+      insert into think_chat_turns(id,class_id,lesson_id,student_id,question,answer,status,created_at)
+        values ('${id(41)}','${id(10)}','${id(20)}','${id(2)}','두 번째','AI 응답','succeeded','2026-12-02'),
+        ('${id(40)}','${id(10)}','${id(20)}','${id(2)}','첫 번째',null,'failed','2026-12-01'),
+        ('${id(42)}','${id(12)}','${id(20)}','${id(2)}','다른 수업 질문',null,'pending','2026-12-02');
+    `);
+    await db.exec(fs.readFileSync(new URL('../supabase/migrations/20261210000000_teacher_lesson_export.sql',import.meta.url),'utf8'));
+    await db.exec('set role authenticated');
+    const download = async (actor, lesson = id(20)) => {
+      await db.query("select set_config('test.actor',$1,false)", [id(actor)]);
+      return (await db.query('select teacher_lesson_export($1) as result', [lesson])).rows[0].result;
+    };
+    const {students, title} = await download(1);
+    assert.equal(title, '활동 주제');
+    assert.deepEqual(students.map(s => s.studentNumber), ['30101','30102','30201']);
+    assert.equal(students[0].answers.T, '작성 중인 글');
+    assert.equal(students[0].questions, '첫 번째\n두 번째');
+    assert.equal(students[0].answers.K, null);
+    assert.ok(Object.values(students[1].answers).every(value => value === null));
+    assert.equal(students[2].answers.T, '예전 답변');
+    assert.doesNotMatch(JSON.stringify(students), /AI 응답|다른 수업|다른 교사|다른 주제|학급 불명/);
+    for (const actor of [2,6,7]) await assert.rejects(download(actor), /승인된 교사/);
+    await assert.rejects(download(1, id(99)), /담당 학급/);
+    await db.exec('reset role; set role anon');
+    await assert.rejects(download(1), /permission denied/);
+  } finally {
+    await db.close();
+  }
+});
+
 test('class plan disables peer reading while preserving own N submission and other classes',async()=>{
   const {db,rpc}=await fixture();
   try {

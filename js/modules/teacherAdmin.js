@@ -13,6 +13,7 @@ window.TeacherAdminModule = {
   },
   toggleSidebar: function () { document.getElementById('teacherAppSection')?.classList.toggle('sidebar-collapsed'); },
   renderDashboard: async function () {
+    this.canExportActivities = false;
     this.installLessonDraftUnloadGuard();
     document.querySelector('.app-container')?.classList.add('teacher-dashboard-container');
     const userNav = document.getElementById('userNavArea');
@@ -24,6 +25,7 @@ window.TeacherAdminModule = {
         const session = await window.SupabaseService.getUserSession();
         if (session && session.user) {
           const profile = await window.SupabaseService.getUserProfile(session.user.id);
+          this.canExportActivities = profile?.role === 'teacher' && profile.approval_status === 'approved';
           const masterBtn = document.getElementById('tabTeacherMaster');
           if (profile && profile.role === 'admin' && masterBtn) {
             masterBtn.style.display = 'flex';
@@ -752,6 +754,69 @@ window.TeacherAdminModule = {
     }
   },
 
+  activityCsv: function ({ title, students }) {
+    const stages = ['T', 'H', 'I', 'N', 'K'];
+    const rows = [
+      ['학급', '학번', '학생 이름', '활동 주제', ...stages.map(stage => stage + ' 답변'), 'AI에게 한 질문'],
+      ...students.map(student => [
+        student.className, student.studentNumber, student.studentName, title,
+        ...stages.map(stage => student.answers[stage]), student.questions
+      ])
+    ];
+    const quote = value => {
+      const text = String(value ?? '');
+      const safe = /^\s*[=+@-]|^[\t\r\n]/u.test(text) ? "'" + text : text;
+      return '"' + safe.replaceAll('"', '""') + '"';
+    };
+    return '\uFEFF' + rows.map(row => row.map(quote).join(',')).join('\r\n');
+  },
+
+  addActivityExport: function (toolbar, rows) {
+    const topics = new Map(rows.filter(row => row.lesson_id).map(row => [row.lesson_id, row]));
+    if (!topics.size) return;
+    const select = document.createElement('select');
+    select.className = 'form-select';
+    select.setAttribute('aria-label', '학생 활동을 다운로드할 주제');
+    for (const [id, topic] of topics) {
+      select.add(new Option(topic.project_title + ' · ' + window.topicTitle(topic.lesson_title, topic.lesson_order), id));
+    }
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'btn btn-secondary';
+    button.textContent = '모든 담당 학급 활동 CSV 다운로드';
+    const status = document.createElement('span');
+    status.setAttribute('role', 'status');
+    button.onclick = async () => {
+      button.disabled = select.disabled = true;
+      status.textContent = '학생 활동을 모으는 중…';
+      try {
+        const { data, error } = await window.SupabaseService.getClient().rpc('teacher_lesson_export', { p_lesson: select.value });
+        if (error) throw error;
+        if (!data.students.length) {
+          status.textContent = '이 주제에 연결된 담당 학급에 등록된 학생이 없습니다.';
+          return;
+        }
+        const blob = new Blob([this.activityCsv(data)], { type: 'text/csv;charset=utf-8' });
+        const link = document.createElement('a');
+        link.href = URL.createObjectURL(blob);
+        link.download = (data.title || '주제').replace(/[\\/:*?"<>|\x00-\x1F]/g, '_').slice(0, 80) + '_학생활동.csv';
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+        status.textContent = data.students.length + '명의 활동 CSV를 다운로드했습니다.';
+      } catch (error) {
+        status.textContent = '다운로드하지 못했습니다. ' + error.message;
+      } finally {
+        button.disabled = select.disabled = false;
+      }
+    };
+    const controls = document.createElement('div');
+    controls.className = 'class-progress-controls';
+    controls.append(select, button, status);
+    toolbar.append(controls);
+  },
+
   renderEvalTable: async function () {
     const container = document.getElementById('evalContent');
     const view = document.createElement('div');
@@ -781,6 +846,7 @@ window.TeacherAdminModule = {
         </table>
       </div>`;
       view.querySelector('button').onclick = () => this.renderEvalTable();
+      if (this.canExportActivities) this.addActivityExport(view.querySelector('.class-progress-toolbar'), data);
       const body = view.querySelector('tbody');
       for (const rows of classes.values()) {
         const first = rows[0];
