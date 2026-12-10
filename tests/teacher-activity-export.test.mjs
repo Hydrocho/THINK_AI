@@ -15,6 +15,7 @@ test('topic download requests the selected lesson once and preserves CSV cells',
     SupabaseService: {getClient: () => ({rpc: async (name, args) => {
       assert.equal(name, 'teacher_lesson_export');
       assert.equal(args.p_lesson, 'second');
+      assert.equal(args.p_class, 'class2');
       return {data};
     }})}
   };
@@ -36,10 +37,10 @@ test('topic download requests the selected lesson once and preserves CSV cells',
     createObjectURL: blob => {file = blob; return 'blob:test';}
   }};
   vm.runInNewContext(fs.readFileSync(new URL('../js/modules/teacherAdmin.js', import.meta.url), 'utf8'), context);
-  const rows = ['first','first','second'].map(id => ({lesson_id:id, lesson_title:id, project_title:'프로젝트'}));
-  window.TeacherAdminModule.addActivityExport(document.querySelector('#toolbar'), rows);
+  const topic = {id:'second', title:'주제', number:2, project:'프로젝트', classes:[{id:'class2', label:'3학년 2반'}]};
+  window.TeacherAdminModule.addActivityExport(document.querySelector('#toolbar'), topic);
   assert.equal(document.querySelectorAll('option').length, 2);
-  document.querySelector('option[value="second"]').selected = true;
+  document.querySelector('option[value="class2"]').selected = true;
   await document.querySelector('button').onclick();
   assert.equal(clicked, true);
   const csv = Buffer.from(await file.arrayBuffer()).toString('utf8');

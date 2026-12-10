@@ -79,6 +79,17 @@ test('lesson export scopes answers and questions to approved teacher classes and
         ('${id(42)}','${id(12)}','${id(20)}','${id(2)}','다른 수업 질문',null,'pending','2026-12-02');
     `);
     await db.exec(fs.readFileSync(new URL('../supabase/migrations/20261210000000_teacher_lesson_export.sql',import.meta.url),'utf8'));
+    await db.exec(`
+      create table projects(id uuid primary key, author_id uuid, title text);
+      create table project_versions(id uuid primary key, project_id uuid, version_number int);
+      alter table classes add column subject_name text default '과학';
+      alter table lesson_plans add column lesson_order int default 1;
+      insert into projects values ('${id(80)}','${id(1)}','수업'), ('${id(81)}','${id(1)}','설계 중');
+      insert into project_versions values ('${id(30)}','${id(80)}',1), ('${id(31)}','${id(81)}',1);
+      insert into lesson_plans(id,project_version_id,title) values ('${id(22)}','${id(31)}','미연결 주제');
+      update classes set teacher_id='${id(6)}' where id='${id(12)}';
+    `);
+    await db.exec(fs.readFileSync(new URL('../supabase/migrations/20261210010000_teacher_data_management.sql',import.meta.url),'utf8'));
     await db.exec('set role authenticated');
     const download = async (actor, lesson = id(20)) => {
       await db.query("select set_config('test.actor',$1,false)", [id(actor)]);
@@ -93,7 +104,16 @@ test('lesson export scopes answers and questions to approved teacher classes and
     assert.ok(Object.values(students[1].answers).every(value => value === null));
     assert.equal(students[2].answers.T, '예전 답변');
     assert.doesNotMatch(JSON.stringify(students), /AI 응답|다른 수업|다른 교사|다른 주제|학급 불명/);
-    for (const actor of [2,6,7]) await assert.rejects(download(actor), /승인된 교사/);
+    const topics = (await db.query('select teacher_export_topics() as topics')).rows[0].topics;
+    assert.equal(topics.find(t => t.id === id(20)).classes.length, 2);
+    assert.deepEqual(topics.find(t => t.id === id(22)).classes, []);
+    const single = async classId => (await db.query('select teacher_lesson_export($1,$2) result', [id(20),id(classId)])).rows[0].result;
+    assert.deepEqual((await single(11)).students.map(s => s.studentNumber), ['30201']);
+    await assert.rejects(single(12), /담당 학급/);
+    assert.equal((await download(6)).students[0].answers.K, '다른 교사의 수업');
+    assert.equal((await single(12)).students.length, 2);
+    await assert.rejects(single(10), /담당 학급/);
+    for (const actor of [2,7]) await assert.rejects(download(actor), /승인된 교사/);
     await assert.rejects(download(1, id(99)), /담당 학급/);
     await db.exec('reset role; set role anon');
     await assert.rejects(download(1), /permission denied/);

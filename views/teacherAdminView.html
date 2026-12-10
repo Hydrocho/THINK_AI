@@ -6,6 +6,7 @@
     <button class="teacher-nav-item active" id="tabTeacherOperation" onclick="TeacherAdminModule.switchTab('operation')" title="학급 계획"><span>🏫</span><span class="teacher-menu-label">학급 계획</span></button>
     <button class="teacher-nav-item" id="tabTeacherLive" onclick="TeacherAdminModule.switchTab('live')" title="실시간 수업"><span>▶</span><span class="teacher-menu-label">실시간 수업</span></button>
     <button class="teacher-nav-item" id="tabTeacherEval" onclick="TeacherAdminModule.switchTab('eval')" title="수업 현황"><span>📊</span><span class="teacher-menu-label">수업 현황</span></button>
+    <button class="teacher-nav-item" id="tabTeacherData" style="display:none" onclick="TeacherAdminModule.switchTab('data')" title="데이터 관리"><span>📁</span><span class="teacher-menu-label">데이터 관리</span></button>
     <div class="teacher-menu-group"><span class="teacher-menu-label">계정 관리</span></div>
     <button class="teacher-nav-item" id="tabTeacherStudents" onclick="TeacherAdminModule.switchTab('students')" title="학생 관리"><span>👥</span><span class="teacher-menu-label">학생 관리</span></button>
     <button class="teacher-nav-item" id="tabTeacherMaster" style="display:none" onclick="TeacherAdminModule.switchTab('master')" title="교사 관리"><span>🛡️</span><span class="teacher-menu-label">교사 관리</span></button>
@@ -160,6 +161,7 @@
         </div>
       </div>
       <section id="panelTeacherEval" class="teacher-panel" style="display:none"><div class="teacher-panel-header"><h3>📊 수업 현황</h3></div><div id="evalContent" aria-live="polite"></div></section>
+      <section id="panelTeacherData" class="teacher-panel" style="display:none"><div class="teacher-panel-header"><div><h3>📁 데이터 관리</h3><p>주제별로 전체 담당 학급 또는 한 학급의 학생 활동을 내려받습니다.</p></div></div><div id="dataManagementContent" aria-live="polite"></div></section>
       <div id="panelTeacherStudents" class="teacher-panel" style="display:none">
         <div class="teacher-panel-header">
           <div>

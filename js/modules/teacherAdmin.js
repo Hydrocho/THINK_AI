@@ -8,12 +8,14 @@ window.TeacherAdminModule = {
     live: { breadcrumb: '내 수업 › 실시간 수업', title: '실시간 수업', description: '학생과 같은 활동 화면으로 수업을 진행합니다.' },
     design: { breadcrumb: '내 수업 › 수업 설계', title: '수업 설계', description: '프로젝트 및 주제별 활동 계획을 작성하고 관리합니다.' },
     eval: { breadcrumb: '내 수업 › 수업 현황', title: '수업 현황', description: '학생들의 THINK 5단계 진행과 AI 대화 내역 및 근거를 평가합니다.' },
+    data: { breadcrumb: '내 수업 › 데이터 관리', title: '데이터 관리', description: '주제별 학생 활동을 CSV로 다운로드합니다.' },
     students: { breadcrumb: '계정 관리 › 학생 관리', title: '학생 관리', description: '전체 학생 계정을 관리합니다.' },
     master: { breadcrumb: '계정 관리 › 교사 관리', title: '교사 관리', description: '교사 가입 요청을 승인하거나 거절합니다.' }
   },
   toggleSidebar: function () { document.getElementById('teacherAppSection')?.classList.toggle('sidebar-collapsed'); },
   renderDashboard: async function () {
-    this.canExportActivities = false;
+    const dataTab = document.getElementById('tabTeacherData');
+    if (dataTab) dataTab.style.display = 'none';
     this.installLessonDraftUnloadGuard();
     document.querySelector('.app-container')?.classList.add('teacher-dashboard-container');
     const userNav = document.getElementById('userNavArea');
@@ -25,7 +27,9 @@ window.TeacherAdminModule = {
         const session = await window.SupabaseService.getUserSession();
         if (session && session.user) {
           const profile = await window.SupabaseService.getUserProfile(session.user.id);
-          this.canExportActivities = profile?.role === 'teacher' && profile.approval_status === 'approved';
+          if (dataTab && ['teacher', 'admin'].includes(profile?.role) && profile.approval_status === 'approved') {
+            dataTab.style.display = 'flex';
+          }
           const masterBtn = document.getElementById('tabTeacherMaster');
           if (profile && profile.role === 'admin' && masterBtn) {
             masterBtn.style.display = 'flex';
@@ -80,7 +84,12 @@ window.TeacherAdminModule = {
     if (tabOperation) tabOperation.className = tabName === 'operation' ? 'teacher-nav-item active' : 'teacher-nav-item';
     if (tabDesign) tabDesign.className = tabName === 'design' ? 'teacher-nav-item active' : 'teacher-nav-item';
 
-    if (tabName === 'eval') {
+    const dataPanel = document.getElementById('panelTeacherData');
+    if (dataPanel) dataPanel.style.display = tabName === 'data' ? 'block' : 'none';
+    document.getElementById('tabTeacherData')?.classList.toggle('active', tabName === 'data');
+    if (tabName === 'data') {
+      this.renderDataManagement();
+    } else if (tabName === 'eval') {
       this.renderEvalTable();
     } else if (tabName === 'students') {
       window.StudentManagerModule.renderStudentManager();
@@ -771,26 +780,54 @@ window.TeacherAdminModule = {
     return '\uFEFF' + rows.map(row => row.map(quote).join(',')).join('\r\n');
   },
 
-  addActivityExport: function (toolbar, rows) {
-    const topics = new Map(rows.filter(row => row.lesson_id).map(row => [row.lesson_id, row]));
-    if (!topics.size) return;
+  renderDataManagement: async function () {
+    const view = document.createElement('div');
+    document.getElementById('dataManagementContent').replaceChildren(view);
+    view.textContent = '주제를 불러오는 중…';
+    try {
+      const { data, error } = await window.SupabaseService.getClient().rpc('teacher_export_topics');
+      if (error) throw error;
+      view.textContent = data.length ? '' : '등록된 주제가 없습니다.';
+      for (const topic of data) this.addActivityExport(view, topic);
+    } catch (error) {
+      view.textContent = '주제를 불러오지 못했습니다. ' + error.message;
+    }
+  },
+
+  addActivityExport: function (view, topic) {
+    const row = document.createElement('section');
+    row.className = 'activity-export-row';
+    const heading = document.createElement('div');
+    const project = document.createElement('small');
+    project.textContent = topic.project + (topic.version > 1 ? ' · 버전 ' + topic.version : '');
+    const title = document.createElement('h4');
+    title.textContent = window.topicTitle(topic.title, topic.number);
+    heading.append(project, title);
+    row.append(heading);
+    view.append(row);
+    if (!topic.classes.length) {
+      const empty = document.createElement('span');
+      empty.textContent = '연결된 담당 학급 없음';
+      row.append(empty);
+      return;
+    }
     const select = document.createElement('select');
     select.className = 'form-select';
-    select.setAttribute('aria-label', '학생 활동을 다운로드할 주제');
-    for (const [id, topic] of topics) {
-      select.add(new Option(topic.project_title + ' · ' + window.topicTitle(topic.lesson_title, topic.lesson_order), id));
-    }
+    select.setAttribute('aria-label', title.textContent + ' 다운로드 학급');
+    select.add(new Option('전체 담당 학급', ''));
+    for (const classroom of topic.classes) select.add(new Option(classroom.label, classroom.id));
     const button = document.createElement('button');
     button.type = 'button';
     button.className = 'btn btn-secondary';
-    button.textContent = '모든 담당 학급 활동 CSV 다운로드';
+    button.textContent = '활동 CSV 다운로드';
     const status = document.createElement('span');
     status.setAttribute('role', 'status');
     button.onclick = async () => {
       button.disabled = select.disabled = true;
       status.textContent = '학생 활동을 모으는 중…';
       try {
-        const { data, error } = await window.SupabaseService.getClient().rpc('teacher_lesson_export', { p_lesson: select.value });
+        const classroom = topic.classes.find(item => item.id === select.value);
+        const { data, error } = await window.SupabaseService.getClient().rpc('teacher_lesson_export', { p_lesson: topic.id, p_class: select.value || null });
         if (error) throw error;
         if (!data.students.length) {
           status.textContent = '이 주제에 연결된 담당 학급에 등록된 학생이 없습니다.';
@@ -799,7 +836,7 @@ window.TeacherAdminModule = {
         const blob = new Blob([this.activityCsv(data)], { type: 'text/csv;charset=utf-8' });
         const link = document.createElement('a');
         link.href = URL.createObjectURL(blob);
-        link.download = (data.title || '주제').replace(/[\\/:*?"<>|\x00-\x1F]/g, '_').slice(0, 80) + '_학생활동.csv';
+        link.download = [data.title || '주제', classroom?.label || '전체학급'].join('_').replace(/[\\/:*?"<>|\x00-\x1F]/g, '_').slice(0, 80) + '_학생활동.csv';
         document.body.appendChild(link);
         link.click();
         link.remove();
@@ -814,7 +851,7 @@ window.TeacherAdminModule = {
     const controls = document.createElement('div');
     controls.className = 'class-progress-controls';
     controls.append(select, button, status);
-    toolbar.append(controls);
+    row.append(controls);
   },
 
   renderEvalTable: async function () {
@@ -846,7 +883,6 @@ window.TeacherAdminModule = {
         </table>
       </div>`;
       view.querySelector('button').onclick = () => this.renderEvalTable();
-      if (this.canExportActivities) this.addActivityExport(view.querySelector('.class-progress-toolbar'), data);
       const body = view.querySelector('tbody');
       for (const rows of classes.values()) {
         const first = rows[0];

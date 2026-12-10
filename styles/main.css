@@ -2658,6 +2658,10 @@ body.modal-open { overflow: hidden; }
 .class-progress-muted { color:var(--text-subtle); }
 span.class-progress-muted { display:block; font-size:.77rem; }
 .class-progress-controls { display:flex; align-items:center; flex-wrap:wrap; gap:4px 8px; }
+.activity-export-row { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px 24px; padding:14px 0; border-top:1px solid var(--border-light); }
+.activity-export-row h4 { margin:3px 0 0; }
+.activity-export-row small { color:var(--text-subtle); }
+.activity-export-row .class-progress-controls { max-width:100%; }
 .class-progress-controls .form-select { flex:1 1 135px; width:100%; min-width:0; margin:0; padding:5px 8px; font-size:.8rem; }
 .class-progress-stage-links { display:flex; flex-wrap:wrap; gap:4px; }
 .class-progress-stage-links .btn { padding:4px 7px; border-radius:var(--radius-sm); font-size:.75rem; white-space:nowrap; }
